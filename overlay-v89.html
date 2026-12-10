@@ -1311,7 +1311,13 @@ activeLiveId=liveId;
 
 activeTarget='';
 
-activeSince=Date.now();
+// Use the administrator's current-turn timestamp when it belongs to this person.
+const savedSince=Number(firebaseState.since)||0;
+const samePerson=person && normalizeHandle(firebaseState.name)===normalizeHandle(person.name) && Number(firebaseState.currentPoints)===Number(person.points);
+let created=String(person?.createdAt||'');
+if(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/.test(created)) created=created.replace(' ','T')+'Z';
+const createdTime=Date.parse(created);
+activeSince=samePerson && savedSince>0 && savedSince<=Date.now()+5000 && (!Number.isFinite(createdTime)||savedSince>=createdTime) ? savedSince : Date.now();
 
 resolveFailedAt=0;
 
@@ -1648,6 +1654,7 @@ return Date.parse(value);
 // 현재 진행자의 최근 채팅 3개
 
 function addMessages(items,target,since){
+let accepted=0, old=0, wrong=0, duplicates=0;
 
 for(const raw of items){
 
@@ -1656,7 +1663,7 @@ const m=normalizeMessage(raw);
 if(!m||!m.text)continue;
 
 if(m.author&&m.author!==target){
-
+wrong++;
 continue;
 
 }
@@ -1672,13 +1679,13 @@ since>0&&
 t<since
 
 ){
-
+old++;
 continue;
 
 }
 
 if(seen.has(m.id)){
-
+duplicates++;
 continue;
 
 }
@@ -1686,6 +1693,7 @@ continue;
 seen.add(m.id);
 
 messages.push(m.text);
+accepted++;
 
 }
 
@@ -1698,6 +1706,7 @@ const first=seen.values().next().value;
 seen.delete(first);
 
 }
+return {accepted,old,wrong,duplicates};
 
 }
 
@@ -1811,7 +1820,7 @@ Array.isArray(data.messages)
 
 :[];
 
-addMessages(
+const counts=addMessages(
 
 items,
 
@@ -1847,7 +1856,10 @@ nextDelay=pollDelay;
 
 showMessages();
 
-diagnostic('');
+if(debug){
+const report='채팅 수신 '+items.length+'개 · 표시 추가 '+counts.accepted+'개 · 시간 제외 '+counts.old+'개 · ID 제외 '+counts.wrong+'개 · 중복 '+counts.duplicates+'개 · 화면 '+messages.length+'개';
+if(items.length || !chatError.startsWith('채팅 수신')) diagnostic(report+' · 기준 '+new Date(since).toLocaleTimeString('ko-KR'));
+}else diagnostic('');
 
 }catch(error){
 
